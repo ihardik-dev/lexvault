@@ -1,0 +1,40 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
+import { config } from './config';
+import authRoutes from './routes/auth';
+import userRoutes from './routes/users';
+import caseRoutes from './routes/cases';
+import documentRoutes from './routes/documents';
+import auditRoutes from './routes/audit';
+import assetRoutes from './routes/assets';
+import overviewRoutes from './routes/overview';
+import { errorHandler, notFound } from './middleware/errors';
+import { requireAuth } from './middleware/auth';
+
+const app = express();
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false });
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(cors({ origin: config.corsOrigin, credentials: true, methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization'] }));
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: false, limit: '2mb' }));
+app.use(cookieParser());
+
+app.use('/api', apiLimiter);
+app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'lexvault-api', timestamp: new Date().toISOString() }));
+app.use('/api/auth/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: Number(process.env.LOGIN_RATE_LIMIT ?? 40), standardHeaders: 'draft-7', legacyHeaders: false }));
+app.use('/api/auth', authRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/cases', caseRoutes);
+app.use('/api/documents', documentRoutes);
+app.use('/api/audit', auditRoutes);
+app.use('/api/assets', assetRoutes);
+app.use('/api/overview', requireAuth, overviewRoutes);
+app.use(notFound);
+app.use(errorHandler);
+
+export default app;
