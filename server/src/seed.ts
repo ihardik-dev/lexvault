@@ -5,41 +5,92 @@ import { appendAudit, resetAuditQueueForTests } from './services/audit';
 import { initializeStorage, putEncryptedObject } from './services/storage';
 import { encryptFile, randomToken } from './utils/crypto';
 
-/** Builds a valid, multi-line PDF document with automatic line wrapping and accurate xref offsets. */
-function makeRichPdf(title: string, lines: string[]): Buffer {
+/** Builds a formatted, multi-section official PDF document with header, dividers, wrapped paragraphs, and sign-off. */
+function makeRichPdf(args: {
+  title: string;
+  classification: string;
+  caseNumber: string;
+  firNumber: string;
+  docType: string;
+  filename: string;
+  versionNo: number;
+  note: string;
+  lines: string[];
+}): Buffer {
   const esc = (s: string) => s.replace(/[^\x20-\x7e]/g, '-').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
-  const wrapped: string[] = [];
-  for (const raw of lines) {
-    if (raw.length <= 82) { wrapped.push(raw); continue; }
-    const words = raw.split(' ');
+  const wrap = (text: string, max = 84): string[] => {
+    if (text.length <= max) return [text];
+    const words = text.split(' ');
+    const out: string[] = [];
     let cur = '';
     for (const w of words) {
-      if ((cur + ' ' + w).trim().length > 82) { wrapped.push(cur.trim()); cur = w; }
+      if ((cur + ' ' + w).trim().length > max) { out.push(cur.trim()); cur = w; }
       else cur = (cur + ' ' + w).trim();
     }
-    if (cur) wrapped.push(cur);
-  }
+    if (cur) out.push(cur);
+    return out;
+  };
 
-  const streamLines = [
+  const cls = args.classification.toUpperCase().replace(/_/g, ' ');
+  const cmds: string[] = [
+    // Outer page border & header banner
+    '0.15 0.22 0.35 RG 1 w 34 38 544 720 re S',
+    '0.10 0.16 0.28 rg 34 708 544 50 re f',
     'BT',
-    '/F1 14 Tf',
-    '48 745 Td',
-    `(${esc(title)}) Tj`,
-    '/F1 9 Tf',
-    '0 -16 Td',
-    '(LEXVAULT EVIDENCE ARCHIVE - INTEGRITY & CHAIN-OF-CUSTODY RECORD) Tj',
-    '/F1 10 Tf',
-    '0 -22 Td',
-    ...wrapped.flatMap(line => [`(${esc(line)}) Tj`, '0 -15 Td']),
-    'ET'
-  ].join('\n');
+    '/F2 12 Tf 0.95 0.97 1 rg 48 736 Td',
+    `(${esc(args.title)}) Tj`,
+    '/F1 8 Tf 0.72 0.82 0.95 rg 0 -15 Td',
+    `(${esc(`CLASSIFICATION: ${cls}  |  CASE: ${args.caseNumber}  |  FIR: ${args.firNumber}  |  VER: v${args.versionNo}`)}) Tj`,
+    'ET',
+    // Metadata block
+    '0.85 0.88 0.93 RG 0.6 w 48 692 m 564 692 l S',
+    'BT',
+    '/F2 9 Tf 0.12 0.16 0.24 rg 48 676 Td',
+    `(${esc(`DOCUMENT RECORD: ${args.filename}    |    CATEGORY: ${args.docType.toUpperCase().replace(/_/g, ' ')}`)}) Tj`,
+    '/F1 9 Tf 0.28 0.33 0.42 rg 0 -14 Td',
+    `(${esc(`FILING NOTE: ${args.note}`)}) Tj`,
+    'ET',
+    '0.85 0.88 0.93 RG 0.6 w 48 652 m 564 652 l S',
+    'BT',
+    '/F2 10 Tf 0.08 0.12 0.20 rg 48 634 Td',
+    '(1. EVIDENTIARY & FORENSIC RECORD) Tj',
+    '/F1 9.5 Tf 0.15 0.18 0.25 rg 0 -18 Td'
+  ];
 
+  let y = 616;
+  const bodyLines = args.lines.flatMap(l => [...wrap(l, 86), '']);
+  bodyLines.push(
+    '--------------------------------------------------------------------------------------',
+    '2. CUSTODY, INTEGRITY & ACCESS GOVERNANCE',
+    `Access Policy: Enforced server-side for ${cls} records. Unauthorized reads denied (403).`,
+    'Cryptographic Protection: Encrypted at rest via AES-256-GCM (unique per-version DEK).',
+    'Integrity Guarantee: Plaintext SHA-256 digest verified before every download or preview.',
+    '--------------------------------------------------------------------------------------',
+    '3. OFFICER CERTIFICATION & ARCHIVAL SIGN-OFF',
+    'Submitted By: Investigating / Legal Officer (Authenticated Session) | Seal: VERIFIED',
+    'Repository: LexVault Tamper-Evident Evidence Vault | Status: IMMUTABLE RECORD'
+  );
+
+  for (const line of bodyLines) {
+    if (y < 68) break;
+    if (line === '') {
+      cmds.push('0 -8 Td');
+      y -= 8;
+    } else {
+      cmds.push(`(${esc(line)}) Tj`, '0 -14 Td');
+      y -= 14;
+    }
+  }
+  cmds.push('ET');
+
+  const stream = cmds.join('\n');
   const objs = [
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
     '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
-    `4 0 obj\n<< /Length ${Buffer.byteLength(streamLines, 'utf8')} >>\nstream\n${streamLines}\nendstream\nendobj\n`,
-    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n'
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n',
+    `4 0 obj\n<< /Length ${Buffer.byteLength(stream, 'utf8')} >>\nstream\n${stream}\nendstream\nendobj\n`,
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n'
   ];
 
   let body = '%PDF-1.4\n';
@@ -84,7 +135,17 @@ async function seedEncryptedDoc(args: {
   for (let i = 0; i < args.versions.length; i++) {
     const v = args.versions[i]!;
     const versionNo = i + 1;
-    const pdf = makeRichPdf(`${args.title} — Version ${versionNo}`, v.lines);
+    const pdf = makeRichPdf({
+      title: args.title,
+      classification: args.confidentiality,
+      caseNumber: args.caseDoc.caseNumber,
+      firNumber: args.firNumber,
+      docType: args.type,
+      filename: v.filename,
+      versionNo,
+      note: v.note,
+      lines: v.lines
+    });
     const enc = encryptFile(pdf);
     const key = `cases/${args.caseDoc.id}/documents/${doc.id}/v${versionNo}-seed.bin`;
     await putEncryptedObject(key, enc.ciphertext);
@@ -456,9 +517,11 @@ async function seed() {
         title: 'Central Evidence Vault — Final Archival Seal Audit', type: 'other', tags: ['archive', 'audit', 'seal'], conf: 'restricted',
         filename: 'central-vault-archival-audit.pdf', note: 'Long-term preservation & hash verification log', scanStatus: 'clean',
         lines: [
-          'CENTRAL EVIDENCE VAULT — ARCHIVAL PRESERVATION & INTEGRITY AUDIT',
-          'Scope: All 24 digital exhibits and 3 physical assets linked to LV-2008-MUM-001.',
-          'Status: Encrypted at rest with AES-256-GCM; SHA-256 digests verified.'
+          'CENTRAL EVIDENCE VAULT (MALKHANA) - POST-TRIAL ARCHIVAL SEAL AUDIT',
+          'Audit Reference: MALKHANA/2008-MUM-001/FINAL | Verification Date: Post-SC Appeal',
+          'Itemized Digital Exhibits: 24 encrypted document records (v1-v2 FIRs, MV Kuber GPS tracklogs, Thuraya CDRs, Callphonex VoIP logs, FSL Ballistics, DNA/Autopsy compendiums, 65B certificates, and Supreme Court orders) verified against original SHA-256 digests.',
+          'Itemized Physical Assets: AST-2008-MUM-01 (Thuraya SG-2520 SatPhone, Safe TS-01), AST-2008-MUM-02 (Garmin GPSmap 72, Safe TS-02), AST-2008-MUM-03 (Yamaha 40HP Outboard, Marine Yard Bay 3).',
+          'Discrepancy Check: 0 seal breaks, 0 missing exhibits, 0 hash mismatches detected.'
         ]
       }
     ];
