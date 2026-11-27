@@ -197,6 +197,8 @@ suite('LexVault P0 integration security checks', () => {
     const document = await DocumentModel.findById(documentId);
     const currentVersion = await DocumentVersion.findById(document?.currentVersionId);
     expect(currentVersion).toBeTruthy();
+    await request(app).post(`/api/documents/${documentId}/demo-tamper`).set('Authorization', `Bearer ${adminToken}`).expect(403);
+    await request(app).post(`/api/cases/${caseId}/members`).set('Authorization', `Bearer ${ioToken}`).send({ userId: adminId, caseRole: 'view' }).expect(200);
     await request(app).post(`/api/documents/${documentId}/demo-tamper`).set('Authorization', `Bearer ${adminToken}`).expect(200);
     const response = await request(app).get(`/api/documents/${documentId}/download/${currentVersion!.versionNo}`).set('Authorization', `Bearer ${ioToken}`).expect(409);
     expect(response.body.message).toMatch(/Mismatch detected/);

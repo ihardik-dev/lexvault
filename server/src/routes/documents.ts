@@ -421,12 +421,11 @@ router.post('/:id/demo-tamper', async (req, res, next) => {
   try {
     if (req.auth!.role !== 'admin') throw new HttpError(403, 'Admin role required.');
     if (!config.enableDemoTamper) throw new HttpError(404, 'Demo tampering is disabled.');
-    const document = await DocumentModel.findById(req.params.id);
-    if (!document) throw new HttpError(404, 'Document not found.');
+    const { document } = await requireDocumentAccess(req.params.id ?? '', req.auth!.userId, req.auth!.role, 'view');
     const version = await DocumentVersion.findOne({ _id: document.currentVersionId, status: 'stored' });
     if (!version) throw new HttpError(404, 'Stored version not found.');
     await tamperObject(version.objectKey);
-    await appendAudit({ actorId: req.auth!.userId, action: 'demo.storage_tampered', entityType: 'document', entityId: document.id, ip: req.ip, userAgent: req.get('user-agent'), result: 'success', meta: { versionNo: version.versionNo, note: 'Demo-only tampering action.' } });
+    await appendAudit({ actorId: req.auth!.userId, action: 'demo.storage_tampered', entityType: 'document', entityId: document.id, ip: req.ip ?? '', userAgent: req.get('user-agent'), result: 'success', meta: { versionNo: version.versionNo, note: 'Demo-only tampering action.' } });
     res.json({ message: 'Demo tamper applied. The next download or integrity check should fail.' });
   } catch (error) { next(error); }
 });
