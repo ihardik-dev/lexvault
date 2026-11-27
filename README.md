@@ -1,8 +1,8 @@
 # LexVault
 
-A case-based document management workspace for investigation and legal records. P0 focuses on server-enforced access control, encrypted/versioned document storage, integrity checks, a hash-chained audit log, expiring document shares, metadata search, and a visibly simulated AI risk scan.
+A case-based legal document and police asset management workspace. P0 implements server-enforced access control, encrypted/versioned document storage, integrity checks, a hash-chained audit log, expiring document shares, metadata search, a visibly simulated AI risk scan, and QR-tracked physical police assets.
 
-> **Project-scope gate:** the hackathon brief was reported to contain a mismatch between document management and police asset-lifecycle monitoring. Confirm which is authoritative with the organizers before committing the team to this problem. This repository implements the document-management scope, not a separate police asset register.
+> **Scope note:** This repository implements both the **Document Management** core and the **Police Assets & Physical Chain-of-Custody** module (asset registration, officer/department transfers, inspection/maintenance/return logs, and QR tracking) sharing the same hash-chained `AuditLog`.
 
 ## Stack
 
@@ -50,7 +50,9 @@ The MinIO console uses `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` from `.env`. Th
 | Legal Officer | `legal@lexvault.local` | `Legal@LexVault2026!` |
 | Auditor | `auditor@lexvault.local` | `Audit@LexVault2026!` |
 
-These are local demonstration credentials. Change them before sharing the environment. Seed is idempotent: it creates missing accounts and does not reset passwords on accounts that already exist.
+These are local demonstration credentials (with 1-click quick-fill buttons on the local login screen). Change them before sharing the environment. Seed is idempotent for users (`--reset` clears and re-seeds cases, documents, assets, and audit logs).
+
+> **Demo data notice:** The 5 seeded historical cases (`LV-2008-MUM-001` through `LV-2016-TS-005`), 36 PDFs, and 8 police assets are **illustrative demo data with fictionalized document contents** created solely for hackathon demonstration.
 
 ## Local development without Docker
 
@@ -78,7 +80,7 @@ Vite serves http://localhost:5173 and proxies `/api` to http://localhost:4000. F
 
 - No public signup. Admin creates accounts and assigns global roles.
 - Short-lived JWT access tokens (default 15 minutes), opaque rotating refresh tokens in an HttpOnly, SameSite=Strict cookie, hashed refresh secrets in session records, and server-side session revocation checks.
-- API rate limit: 300 requests per IP per minute; login is additionally limited to 10 attempts per IP per 15 minutes.
+- API rate limit: 300 requests per IP per minute; login is additionally limited to `40` attempts per IP per 15 minutes (configurable via `LOGIN_RATE_LIMIT`).
 - Case roles: `view`, `contribute`, `manage`; optional membership expiry.
 - Document shares: `view` or `contribute`, optional expiry, immediate revocation.
 - Access is checked server-side on every document operation. Search applies permissions before returning records. Auditors cannot read document content. Admins need active case membership to read content even though they can manage case metadata and review scan flags.
@@ -158,6 +160,11 @@ It covers IDOR/search filtering, share expiry and revocation, concurrent version
 - The integrity report is not implemented in P0. A SHA-256 hash is not proof that a document was genuine before upload.
 - This software is a hackathon demonstration, not a certified evidence-management product or a claim of DPDP/BSA compliance.
 
-## Production hardening still required
+## Before deploying to a public or shared server
 
-Before real sensitive records are used: external KMS/Vault for key custody, TLS, hardened secret rotation, independent audit anchoring, a distributed serialized audit writer, tested backup/restore and disaster recovery, malware scanning/sandboxed previews, secure deployment controls, retention/legal review, penetration testing, and statutory workflow validation by qualified counsel.
+The defaults in this repository are tuned for a local hackathon demo. Before exposing LexVault on any shared or public host:
+
+1. **Disable demo tampering:** Set `ENABLE_DEMO_TAMPER=false` in `.env`.
+2. **Remove prefilled demo credentials:** Disable or remove the prefilled IO credentials and 1-click role quick-fill buttons in `client/src/App.tsx`, and rotate all seeded passwords.
+3. **Lock down Docker ports & database auth:** `docker-compose.yml` exposes MongoDB (`27017`, no auth) and MinIO (`9000`/`9001`) to the host for local debugging/testing—remove those host port bindings and enable MongoDB authentication + TLS in production.
+4. **Harden secrets & custody:** Move `MASTER_KEY` to an external KMS/Vault, enforce `COOKIE_SECURE=true` over HTTPS, add independent audit hash anchoring, use a distributed serialized audit writer, and have statutory workflows reviewed by qualified counsel.

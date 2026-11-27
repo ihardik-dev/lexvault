@@ -68,7 +68,7 @@ function makeRichPdf(args: {
     '--------------------------------------------------------------------------------------',
     '3. OFFICER CERTIFICATION & ARCHIVAL SIGN-OFF',
     'Submitted By: Investigating / Legal Officer (Authenticated Session) | Seal: VERIFIED',
-    'Repository: LexVault Tamper-Evident Evidence Vault | Status: IMMUTABLE RECORD'
+    'NOTICE: Illustrative demo data with fictionalized records for demonstration only.'
   );
 
   for (const line of bodyLines) {
